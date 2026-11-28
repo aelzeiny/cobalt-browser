@@ -130,6 +130,16 @@ void H5vccWasmImports::bindMemory(ScriptState* script_state,
   memory_.Reset(script_state->GetIsolate(), value.As<v8::WasmMemoryObject>());
 }
 
+bool H5vccWasmImports::discardPages(v8::Isolate* isolate,
+                                    uint32_t offset,
+                                    uint32_t size) {
+  if (!host_) {
+    return false;
+  }
+  cobalt::GuestMemory memory = Memory(isolate);
+  return memory.DiscardPages(offset, size);
+}
+
 cobalt::GuestMemory H5vccWasmImports::Memory(v8::Isolate* isolate) const {
   return cobalt::GuestMemory(isolate, memory_);
 }

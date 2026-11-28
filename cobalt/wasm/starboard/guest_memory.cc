@@ -16,9 +16,15 @@
 
 #include <limits>
 
+#include "base/memory/page_size.h"
+#include "build/build_config.h"
 #include "v8/include/v8-array-buffer.h"
 #include "v8/include/v8-local-handle.h"
 #include "v8/include/v8-wasm.h"
+
+#if BUILDFLAG(IS_POSIX)
+#include <sys/mman.h>
+#endif  // BUILDFLAG(IS_POSIX)
 
 namespace cobalt {
 
@@ -69,6 +75,27 @@ bool GuestMemory::ReadString(uint32_t ptr, uint32_t size, std::string* out) {
   }
   out->assign(reinterpret_cast<const char*>(bytes), size);
   return true;
+}
+
+bool GuestMemory::DiscardPages(uint32_t offset, uint32_t size) {
+#if BUILDFLAG(IS_POSIX)
+  const size_t page_size = base::GetPageSize();
+  if (offset % page_size != 0 || size % page_size != 0) {
+    return false;
+  }
+  uint8_t* bytes = Bytes(offset, size);
+  if (!bytes || !memory_ ||
+      reinterpret_cast<uintptr_t>(bytes) % page_size != 0) {
+    return false;
+  }
+  v8::HandleScope handle_scope(isolate_);
+  if (memory_->Get(isolate_)->Buffer()->IsSharedArrayBuffer()) {
+    return false;
+  }
+  return madvise(bytes, size, MADV_DONTNEED) == 0;
+#else
+  return false;
+#endif  // BUILDFLAG(IS_POSIX)
 }
 
 uint8_t* GuestMemory::Resolve(uint32_t ptr, uint64_t len) {

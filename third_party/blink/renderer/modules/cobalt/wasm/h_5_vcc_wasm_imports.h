@@ -72,6 +72,7 @@ class MODULES_EXPORT H5vccWasmImports final
   void bindMemory(ScriptState* script_state,
                   const ScriptObject& memory,
                   ExceptionState& exception_state);
+  bool discardPages(v8::Isolate* isolate, uint32_t offset, uint32_t size);
   EventListener* onwake();
   void setOnwake(EventListener* listener);
 

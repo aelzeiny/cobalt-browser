@@ -63,6 +63,12 @@ class GuestMemory {
   bool ReadBytes(uint32_t ptr, uint32_t size, std::vector<uint8_t>* out);
   bool ReadString(uint32_t ptr, uint32_t size, std::string* out);
 
+  // Returns the physical pages of [offset, offset + size) to the OS with
+  // madvise(MADV_DONTNEED); they read back as zeros. Fails unless the range
+  // is non-empty, aligned to the OS page size and inside a bound, non-shared
+  // WebAssembly.Memory. POSIX only.
+  bool DiscardPages(uint32_t offset, uint32_t size);
+
  private:
   uint8_t* Resolve(uint32_t ptr, uint64_t len);
   bool Load();
