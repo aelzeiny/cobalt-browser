@@ -60,6 +60,16 @@ namespace {
 // Starboard's renderers.
 constexpr int64_t kMaxTimestamp = int64_t{1} << 53;
 
+constexpr size_t kMinPooledSampleBytes = 16 * 1024;
+constexpr size_t kSamplePoolStepBytes = 32 * 1024;
+constexpr size_t kMaxSamplePoolBytes = 4 * 1024 * 1024;
+constexpr size_t kMaxSamplePoolEntries = 64;
+
+size_t RoundUpPoolCapacity(size_t bytes) {
+  return ((bytes + kSamplePoolStepBytes - 1) / kSamplePoolStepBytes) *
+         kSamplePoolStepBytes;
+}
+
 // Owns what the pointers in Starboard's stream infos point to.
 struct StreamInfoStorage {
   std::string mime;
@@ -248,20 +258,8 @@ bool ResolveSample(GuestMemory& memory,
                    const WasmSbPlayerSampleInfo& in,
                    SampleCopy* copy,
                    SbPlayerSampleInfo* out) {
-  // An empty buffer would be null, which decoders dereference (e.g.
-  // SB_CHECK(buffer) in AC-3 passthrough). Negative or huge timestamps trip
-  // SB_CHECK_GE in VideoRendererImpl::WriteSamples(). A nonzero drm_info would
-  // be used as a pointer.
-  if (in.buffer_size <= 0 || in.timestamp < 0 || in.timestamp > kMaxTimestamp ||
-      in.drm_info != 0 || in.drm_info_size != 0) {
-    return false;
-  }
   const uint32_t buffer_size = static_cast<uint32_t>(in.buffer_size);
-  if (!memory.Bytes(in.buffer, buffer_size)) {
-    return false;
-  }
-  copy->buffer = base::HeapArray<uint8_t>::Uninit(buffer_size);
-  if (!memory.ReadBytes(in.buffer, copy->buffer.as_span())) {
+  if (!memory.ReadBytes(in.buffer, copy->buffer.first(buffer_size))) {
     return false;
   }
   *out = {};
@@ -328,6 +326,49 @@ struct WasmPlayerHost::CallbackContext {
   base::Lock samples_lock;
   std::unordered_map<const void*, std::unique_ptr<SampleCopy>> samples
       GUARDED_BY(samples_lock);
+  std::vector<base::HeapArray<uint8_t>> free_buffers GUARDED_BY(samples_lock);
+  size_t free_bytes GUARDED_BY(samples_lock) = 0;
+
+  base::HeapArray<uint8_t> TakePooledBufferLocked(size_t min_size,
+                                                  size_t max_size)
+      EXCLUSIVE_LOCKS_REQUIRED(samples_lock) {
+    size_t best_idx = free_buffers.size();
+    size_t best_size = 0;
+    for (size_t i = 0; i < free_buffers.size(); ++i) {
+      const size_t size = free_buffers[i].size();
+      if (size >= min_size && size <= max_size &&
+          (best_idx == free_buffers.size() || size < best_size)) {
+        best_size = size;
+        best_idx = i;
+        if (size == min_size) {
+          break;
+        }
+      }
+    }
+    if (best_idx == free_buffers.size()) {
+      return {};
+    }
+    base::HeapArray<uint8_t> buf = std::move(free_buffers[best_idx]);
+    free_bytes -= buf.size();
+    if (best_idx + 1 < free_buffers.size()) {
+      free_buffers[best_idx] = std::move(free_buffers.back());
+    }
+    free_buffers.pop_back();
+    return buf;
+  }
+
+  // Moves `buf` into `free_buffers` if eligible and within caps; otherwise
+  // leaves `buf` intact so the caller destroys it after unlocking.
+  void TryReturnPooledBufferLocked(base::HeapArray<uint8_t>* buf)
+      EXCLUSIVE_LOCKS_REQUIRED(samples_lock) {
+    const size_t size = buf->size();
+    if (size >= kMinPooledSampleBytes &&
+        free_buffers.size() < kMaxSamplePoolEntries &&
+        size <= kMaxSamplePoolBytes - free_bytes) {
+      free_bytes += size;
+      free_buffers.push_back(std::move(*buf));
+    }
+  }
 };
 
 struct WasmPlayerHost::Player {
@@ -649,13 +690,65 @@ bool WasmPlayerHost::WriteSamples(GuestMemory& memory,
     return false;
   }
 
-  std::vector<std::unique_ptr<SampleCopy>> copies;
+  std::vector<WasmSbPlayerSampleInfo> raw_infos(count);
+  std::vector<size_t> alloc_sizes(count);
+  bool any_pooled = false;
+  for (uint32_t i = 0; i < count; ++i) {
+    WasmSbPlayerSampleInfo& info = raw_infos[i];
+    memcpy(&info, infos + i * sizeof(info), sizeof(info));
+    // An empty buffer would be null, which decoders dereference (e.g.
+    // SB_CHECK(buffer) in AC-3 passthrough). Negative or huge timestamps trip
+    // SB_CHECK_GE in VideoRendererImpl::WriteSamples(). A nonzero drm_info
+    // would be used as a pointer.
+    if (info.buffer_size <= 0 || info.timestamp < 0 ||
+        info.timestamp > kMaxTimestamp || info.drm_info != 0 ||
+        info.drm_info_size != 0 ||
+        !memory.Bytes(info.buffer, static_cast<uint32_t>(info.buffer_size))) {
+      return false;
+    }
+    const size_t size = static_cast<size_t>(info.buffer_size);
+    if (size >= kMinPooledSampleBytes) {
+      alloc_sizes[i] = RoundUpPoolCapacity(size);
+      any_pooled = true;
+    } else {
+      alloc_sizes[i] = size;
+    }
+  }
+
+  std::vector<std::unique_ptr<SampleCopy>> copies(count);
+  for (uint32_t i = 0; i < count; ++i) {
+    copies[i] = std::make_unique<SampleCopy>();
+  }
+  if (any_pooled) {
+    base::AutoLock lock(p->context->samples_lock);
+    if (!p->context->free_buffers.empty()) {
+      for (uint32_t i = 0; i < count; ++i) {
+        if (alloc_sizes[i] >= kMinPooledSampleBytes) {
+          const size_t rounded = alloc_sizes[i];
+          const size_t max_size =
+              rounded <= std::numeric_limits<size_t>::max() / 2
+                  ? rounded * 2
+                  : std::numeric_limits<size_t>::max();
+          copies[i]->buffer =
+              p->context->TakePooledBufferLocked(rounded, max_size);
+        }
+      }
+    }
+  }
+
   std::vector<SbPlayerSampleInfo> samples(count);
   for (uint32_t i = 0; i < count; ++i) {
-    WasmSbPlayerSampleInfo info;
-    memcpy(&info, infos + i * sizeof(info), sizeof(info));
-    copies.push_back(std::make_unique<SampleCopy>());
-    if (!ResolveSample(memory, type, info, copies.back().get(), &samples[i])) {
+    if (copies[i]->buffer.empty()) {
+      copies[i]->buffer = base::HeapArray<uint8_t>::Uninit(alloc_sizes[i]);
+    }
+    if (!ResolveSample(memory, type, raw_infos[i], copies[i].get(),
+                       &samples[i])) {
+      if (any_pooled) {
+        base::AutoLock lock(p->context->samples_lock);
+        for (std::unique_ptr<SampleCopy>& copy : copies) {
+          p->context->TryReturnPooledBufferLocked(&copy->buffer);
+        }
+      }
       return false;
     }
   }
@@ -957,6 +1050,8 @@ void WasmPlayerHost::DeallocateSampleCB(SbPlayer /*player*/,
     if (it != ctx->samples.end()) {
       sample = std::move(it->second);
       ctx->samples.erase(it);
+      // Erase the map key before returning the buffer to the free list.
+      ctx->TryReturnPooledBufferLocked(&sample->buffer);
     }
   }
 }
