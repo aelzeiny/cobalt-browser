@@ -24,6 +24,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/containers/heap_array.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback_helpers.h"
 #include "base/location.h"
@@ -236,7 +237,7 @@ GeometrySubscriberBinder& GetGeometrySubscriberBinder() {
 
 // A written sample and what its SbPlayerSampleInfo points to.
 struct SampleCopy {
-  std::vector<uint8_t> buffer;
+  base::HeapArray<uint8_t> buffer;
   std::vector<uint8_t> side_data_bytes;
   SbPlayerSampleSideData side_data = {};
   StreamInfoStorage stream_info;
@@ -252,8 +253,15 @@ bool ResolveSample(GuestMemory& memory,
   // SB_CHECK_GE in VideoRendererImpl::WriteSamples(). A nonzero drm_info would
   // be used as a pointer.
   if (in.buffer_size <= 0 || in.timestamp < 0 || in.timestamp > kMaxTimestamp ||
-      in.drm_info != 0 || in.drm_info_size != 0 ||
-      !memory.ReadBytes(in.buffer, in.buffer_size, &copy->buffer)) {
+      in.drm_info != 0 || in.drm_info_size != 0) {
+    return false;
+  }
+  const uint32_t buffer_size = static_cast<uint32_t>(in.buffer_size);
+  if (!memory.Bytes(in.buffer, buffer_size)) {
+    return false;
+  }
+  copy->buffer = base::HeapArray<uint8_t>::Uninit(buffer_size);
+  if (!memory.ReadBytes(in.buffer, copy->buffer.as_span())) {
     return false;
   }
   *out = {};

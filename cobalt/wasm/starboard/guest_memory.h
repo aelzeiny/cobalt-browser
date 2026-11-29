@@ -61,6 +61,8 @@ class GuestMemory {
   }
   // A `size` of 0 reads nothing, wherever `ptr` points.
   bool ReadBytes(uint32_t ptr, uint32_t size, std::vector<uint8_t>* out);
+  // An empty `out` reads nothing, wherever `ptr` points.
+  bool ReadBytes(uint32_t ptr, base::span<uint8_t> out);
   bool ReadString(uint32_t ptr, uint32_t size, std::string* out);
 
   // Returns the physical pages of [offset, offset + size) to the OS with

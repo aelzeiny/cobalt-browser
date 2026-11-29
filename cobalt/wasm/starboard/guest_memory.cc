@@ -60,7 +60,20 @@ bool GuestMemory::ReadBytes(uint32_t ptr,
   if (!bytes) {
     return false;
   }
-  out->assign(bytes, bytes + size);
+  out->resize(size);
+  memcpy(out->data(), bytes, size);
+  return true;
+}
+
+bool GuestMemory::ReadBytes(uint32_t ptr, base::span<uint8_t> out) {
+  if (out.empty()) {
+    return true;
+  }
+  const uint8_t* bytes = Resolve(ptr, out.size());
+  if (!bytes) {
+    return false;
+  }
+  memcpy(out.data(), bytes, out.size());
   return true;
 }
 
