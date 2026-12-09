@@ -73,6 +73,11 @@ BASE_EXPORT BASE_DECLARE_FEATURE_PARAM(int, kCobaltV8InitialOldSpaceSizeMb);
 // line.
 BASE_EXPORT BASE_DECLARE_FEATURE(kCobaltV8OptimizeForSize);
 
+// When enabled, V8 runs in jitless mode (--jitless --no-turbofan
+// --no-sparkplug), disabling runtime executable code allocation and all V8
+// optimizing/baseline compilers via h5vcc.experiments / Finch.
+BASE_EXPORT BASE_DECLARE_FEATURE(kCobaltV8Jitless);
+
 // When enabled, overrides the compositor skewport target times, which control
 // speculative pre-rastering of offscreen tiles. When disabled, the upstream
 // Chromium defaults apply (1.0 software raster / 0.2 GPU raster). Both params

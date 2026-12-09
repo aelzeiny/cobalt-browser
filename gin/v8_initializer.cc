@@ -572,6 +572,14 @@ void V8Initializer::Initialize(IsolateHolder::ScriptMode mode,
     SetFeatureFlags();
   }
   SetFlags(mode, js_command_line_flags);
+#if BUILDFLAG(IS_COBALT)
+  // Applied after --js-flags so CobaltV8Jitless via h5vcc.experiments or Finch
+  // takes precedence over benchmark/platform --js-flags.
+  if (!disallow_v8_feature_flag_overrides &&
+      base::FeatureList::IsEnabled(base::features::kCobaltV8Jitless)) {
+    SetV8Flags("--jitless --no-turbofan --no-sparkplug");
+  }
+#endif
 
   v8::V8::InitializePlatform(V8Platform::Get());
 
