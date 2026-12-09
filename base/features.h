@@ -78,6 +78,15 @@ BASE_EXPORT BASE_DECLARE_FEATURE(kCobaltV8OptimizeForSize);
 // optimizing/baseline compilers via h5vcc.experiments / Finch.
 BASE_EXPORT BASE_DECLARE_FEATURE(kCobaltV8Jitless);
 
+// When enabled, V8 runs with Ignition + Sparkplug baseline compiler only
+// (--disable-optimizing-compilers --sparkplug), disabling Maglev, TurboFan,
+// Turboshaft, Wasm tier-up, and optimizing-compiler-only metadata.
+BASE_EXPORT BASE_DECLARE_FEATURE(kCobaltV8SparkplugOnly);
+
+// When enabled, V8 runs with Ignition + Sparkplug + Maglev, disabling
+// TurboFan and Turboshaft (--sparkplug --maglev --no-turbofan --no-turboshaft).
+BASE_EXPORT BASE_DECLARE_FEATURE(kCobaltV8SparkplugMaglev);
+
 // When enabled, overrides the compositor skewport target times, which control
 // speculative pre-rastering of offscreen tiles. When disabled, the upstream
 // Chromium defaults apply (1.0 software raster / 0.2 GPU raster). Both params

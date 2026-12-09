@@ -573,11 +573,18 @@ void V8Initializer::Initialize(IsolateHolder::ScriptMode mode,
   }
   SetFlags(mode, js_command_line_flags);
 #if BUILDFLAG(IS_COBALT)
-  // Applied after --js-flags so CobaltV8Jitless via h5vcc.experiments or Finch
-  // takes precedence over benchmark/platform --js-flags.
-  if (!disallow_v8_feature_flag_overrides &&
-      base::FeatureList::IsEnabled(base::features::kCobaltV8Jitless)) {
-    SetV8Flags("--jitless --no-turbofan --no-sparkplug");
+  // Applied after --js-flags so Cobalt V8 tier overrides via h5vcc.experiments
+  // or Finch take precedence over benchmark/platform --js-flags.
+  if (!disallow_v8_feature_flag_overrides) {
+    if (base::FeatureList::IsEnabled(base::features::kCobaltV8Jitless)) {
+      SetV8Flags("--jitless --no-turbofan --no-sparkplug");
+    } else if (base::FeatureList::IsEnabled(
+                   base::features::kCobaltV8SparkplugOnly)) {
+      SetV8Flags("--disable-optimizing-compilers --sparkplug");
+    } else if (base::FeatureList::IsEnabled(
+                   base::features::kCobaltV8SparkplugMaglev)) {
+      SetV8Flags("--sparkplug --maglev --no-turbofan --no-turboshaft");
+    }
   }
 #endif
 

@@ -149,6 +149,14 @@ BASE_FEATURE(kCobaltV8Jitless,
              "CobaltV8Jitless",
              FEATURE_DISABLED_BY_DEFAULT);
 
+BASE_FEATURE(kCobaltV8SparkplugOnly,
+             "CobaltV8SparkplugOnly",
+             FEATURE_DISABLED_BY_DEFAULT);
+
+BASE_FEATURE(kCobaltV8SparkplugMaglev,
+             "CobaltV8SparkplugMaglev",
+             FEATURE_DISABLED_BY_DEFAULT);
+
 // Enabled by default, except on Android where the upstream Chromium defaults
 // are kept until a dedicated experiment has been run there. The memory and
 // performance tradeoff of collapsing the skewport was only validated on TV
