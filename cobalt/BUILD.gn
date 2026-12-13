@@ -532,6 +532,13 @@ test("cobalt_unittests") {
     "//ui/events/devices",
   ]
 
+  if (!cobalt_is_release_build) {
+    deps += [
+      "//cobalt/browser/devtools:unit_tests",
+      "//cobalt/devtools:unit_tests",
+    ]
+  }
+
   if (is_starboard || is_androidtv) {
     deps += [ "//cobalt/browser/h5vcc_native_stability" ]
   }

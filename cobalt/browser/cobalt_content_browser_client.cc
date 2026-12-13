@@ -60,6 +60,9 @@
 #include "cobalt/browser/switches.h"
 #include "cobalt/browser/user_agent/user_agent_platform_info.h"
 #include "cobalt/build/configs/buildflags.h"
+#if !BUILDFLAG(COBALT_IS_RELEASE_BUILD)
+#include "cobalt/browser/devtools/cobalt_devtools_manager_delegate.h"
+#endif
 #include "cobalt/common/features/starboard_features_initialization.h"
 #include "cobalt/media/service/platform_window_provider_service.h"
 #include "cobalt/shell/browser/shell.h"
@@ -793,7 +796,7 @@ CobaltContentBrowserClient::CreateDevToolsManagerDelegate() {
 #if BUILDFLAG(COBALT_IS_RELEASE_BUILD)
   return nullptr;
 #else
-  return content::ShellContentBrowserClient::CreateDevToolsManagerDelegate();
+  return std::make_unique<CobaltDevToolsManagerDelegate>(browser_context());
 #endif
 }
 
